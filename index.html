@@ -457,11 +457,23 @@
       });
     }
 
+    const itemMap = new Map(); // id -> checkbox element
+
+    function slug(s) {
+      return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    }
+
     function collectCategories() {
-      return Array.from(document.querySelectorAll('.category')).map(cat => ({
-        name: cat.dataset.category,
-        items: Array.from(cat.querySelectorAll('input[type="checkbox"]')).map(cb => cb.value),
-      }));
+      itemMap.clear();
+      return Array.from(document.querySelectorAll('.category')).map(cat => {
+        const catSlug = slug(cat.dataset.category);
+        const items = Array.from(cat.querySelectorAll('input[type="checkbox"]')).map((cb, i) => {
+          const id = `${catSlug}-${i}`;
+          itemMap.set(id, cb);
+          return { id, text: cb.value };
+        });
+        return { name: cat.dataset.category, items };
+      });
     }
 
     function applyField(id, value) {
@@ -473,14 +485,14 @@
     }
 
     function applyMatches(matched) {
-      const set = new Set(matched.map(s => s.trim()));
       let count = 0;
-      document.querySelectorAll('.category input[type="checkbox"]').forEach(cb => {
-        if (set.has(cb.value.trim()) && !cb.checked) {
+      for (const id of matched) {
+        const cb = itemMap.get(String(id).trim());
+        if (cb && !cb.checked) {
           cb.checked = true;
           count++;
         }
-      });
+      }
       return count;
     }
 
