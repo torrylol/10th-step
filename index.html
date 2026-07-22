@@ -421,9 +421,12 @@
           body: JSON.stringify({ transcript: finalTranscript, categories }),
         });
         if (!res.ok) throw new Error(await res.text());
-        const { matched } = await res.json();
+        const { matched, prayer } = await res.json();
         const checkedCount = applyMatches(Array.isArray(matched) ? matched : []);
-        setStatus(`Done. ${checkedCount} item${checkedCount === 1 ? '' : 's'} checked.`);
+        const prayerFilled = applyPrayer(prayer);
+        const bits = [`${checkedCount} item${checkedCount === 1 ? '' : 's'} checked`];
+        if (prayerFilled) bits.push('prayer filled');
+        setStatus('Done. ' + bits.join(', ') + '.');
       } catch (err) {
         console.error(err);
         setStatus('Analysis error: ' + (err.message || err));
@@ -457,6 +460,14 @@
         name: cat.dataset.category,
         items: Array.from(cat.querySelectorAll('input[type="checkbox"]')).map(cb => cb.value),
       }));
+    }
+
+    function applyPrayer(prayer) {
+      if (typeof prayer !== 'string') return false;
+      const clean = prayer.trim();
+      if (!clean) return false;
+      document.getElementById('prayer').value = clean;
+      return true;
     }
 
     function applyMatches(matched) {

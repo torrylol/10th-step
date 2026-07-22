@@ -19,13 +19,14 @@ export default async function handler(req, res) {
     .map((c) => `[${c.name}]\n${c.items.map((s) => `- ${s}`).join('\n')}`)
     .join('\n\n');
 
-  const userPrompt = `You will read a transcript of someone speaking about a personal conflict or upset. Then, from a fixed list of character-defect statements (grouped by category), identify which statements the speaker is most likely describing or implying.
+  const userPrompt = `You will read a transcript of someone speaking a 10th-step reflection. Do TWO things:
 
-Rules:
-- Only include statements with clear support in the transcript.
-- It is fine to return an empty list.
-- Use the EXACT statement text, verbatim, character-for-character.
-- Output ONLY a JSON object on a single line: {"matched": ["statement A", "statement B"]}
+1) From the fixed list of character-defect statements below (grouped by category), pick the ones the speaker most likely describes or implies. Use the EXACT statement text, verbatim. It is OK to return an empty list.
+
+2) If the speaker states a prayer (e.g. "my prayer is...", "I pray that...", or a clear closing prayer/intention), extract just that prayer text, cleaned up lightly (remove filler like "um", fix obvious ASR errors, keep the speaker's own words). If there is no prayer, return an empty string.
+
+Output ONLY a single JSON object, no prose, no code fences:
+{"matched": ["statement A", "statement B"], "prayer": "..."}
 
 Transcript:
 """
@@ -57,13 +58,15 @@ ${listing}`;
     const text = data?.content?.[0]?.text || '';
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     let matched = [];
+    let prayer = '';
     if (jsonMatch) {
       try {
         const parsed = JSON.parse(jsonMatch[0]);
         if (Array.isArray(parsed.matched)) matched = parsed.matched;
+        if (typeof parsed.prayer === 'string') prayer = parsed.prayer.trim();
       } catch {}
     }
-    return res.status(200).json({ matched, raw: text });
+    return res.status(200).json({ matched, prayer, raw: text });
   } catch (e) {
     return res.status(500).json({ error: String(e) });
   }
