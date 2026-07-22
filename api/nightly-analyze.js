@@ -10,26 +10,35 @@ export default async function handler(req, res) {
 
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
   const transcript = (body.transcript || '').toString().trim();
-  const questions = Array.isArray(body.questions) ? body.questions : [];
+  const textQuestions = Array.isArray(body.textQuestions) ? body.textQuestions : [];
+  const checkboxQuestions = Array.isArray(body.checkboxQuestions) ? body.checkboxQuestions : [];
 
   if (!transcript) return res.status(400).json({ error: 'transcript is required' });
-  if (questions.length === 0) return res.status(400).json({ error: 'questions is required' });
+  if (textQuestions.length === 0 && checkboxQuestions.length === 0) {
+    return res.status(400).json({ error: 'textQuestions or checkboxQuestions required' });
+  }
 
-  const listing = questions.map((q) => `[${q.id}] ${q.text}`).join('\n');
+  const textListing = textQuestions.map((q) => `- [${q.id}] ${q.text}`).join('\n');
+  const checkListing = checkboxQuestions.map((q) => `- [${q.id}] ${q.text}`).join('\n');
 
-  const userPrompt = `You will read a transcript of someone speaking their 11th-step nightly check-in aloud. For each numbered question below, extract the speaker's VERBATIM answer from the transcript.
+  const userPrompt = `You will read a transcript of someone speaking their 11th-step nightly check-in aloud. Do TWO things:
 
-Rules:
-- Do NOT summarize, paraphrase, or invent content. Only use words the speaker actually said.
-- Allowed cleanup: remove filler (um, uh, like), fix obvious ASR/spelling mistakes, add basic punctuation and capitalization.
-- The speaker may or may not announce question numbers. Match by topic when they don't.
-- If the speaker did not address a question, return an empty string for that answer.
+1) "answers": For each TEXT question below, extract the speaker's VERBATIM answer from the transcript.
+   - Do NOT summarize, paraphrase, or invent content. Only use words the speaker actually said.
+   - Allowed cleanup: remove filler (um, uh, like), fix obvious ASR/spelling mistakes, add basic punctuation and capitalization.
+   - If the speaker did not address a question, return an empty string for that answer.
+   - Return an array of {"id": "...", "text": "..."} objects. Use the exact ids from the list.
+
+2) "checked": For each YES/NO PRACTICE question below, determine whether the speaker indicated they DID that practice today. Return an ARRAY OF IDS for the practices they said they did. Be conservative: only include an id if the speaker clearly said they did it. If unclear or not addressed, do NOT include it.
 
 Output ONLY a single JSON object, no prose, no code fences:
-{"answers": [{"id": "q1", "text": "..."}, {"id": "q2", "text": "..."}]}
+{"answers": [{"id": "t1", "text": "..."}], "checked": ["c1", "c3"]}
 
-Questions:
-${listing}
+TEXT questions:
+${textListing}
+
+YES/NO PRACTICE questions:
+${checkListing}
 
 Transcript:
 """
@@ -56,6 +65,7 @@ ${transcript}
     const text = data?.content?.[0]?.text || '';
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     let answers = [];
+    let checked = [];
     if (jsonMatch) {
       try {
         const parsed = JSON.parse(jsonMatch[0]);
@@ -64,9 +74,14 @@ ${transcript}
             .filter((a) => a && typeof a.id === 'string' && typeof a.text === 'string')
             .map((a) => ({ id: a.id.trim(), text: a.text.trim() }));
         }
+        if (Array.isArray(parsed.checked)) {
+          checked = parsed.checked
+            .filter((id) => typeof id === 'string')
+            .map((id) => id.trim());
+        }
       } catch {}
     }
-    return res.status(200).json({ answers, raw: text });
+    return res.status(200).json({ answers, checked, raw: text });
   } catch (e) {
     return res.status(500).json({ error: String(e) });
   }

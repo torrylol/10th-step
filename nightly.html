@@ -27,6 +27,13 @@
       text-align: center;
     }
 
+    h2 {
+      font-size: 1.1rem;
+      margin: 2rem 0 0.75rem;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid #ddd;
+    }
+
     label {
       display: block;
       font-weight: 600;
@@ -48,6 +55,21 @@
 
     .question { margin-bottom: 1.25rem; }
     .question .num { color: #999; font-weight: 400; margin-right: 4px; }
+
+    .checkbox-item {
+      display: flex;
+      align-items: flex-start;
+      padding: 8px 0;
+      cursor: pointer;
+    }
+    .checkbox-item input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      margin-right: 12px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .checkbox-item span { padding-top: 2px; font-weight: 600; }
 
     button {
       width: 100%;
@@ -150,29 +172,35 @@
     <div id="transcript"></div>
   </div>
 
-  <div id="questions"></div>
+  <div id="textQuestions"></div>
+
+  <h2>Daily Practices</h2>
+  <div id="checkQuestions"></div>
 
   <button onclick="handleShare()">Share</button>
   <div id="toast" class="toast"></div>
 
   <script>
-    const QUESTIONS = [
-      { id: 'q1',  text: 'Do you have any uncompleted 10th steps?' },
-      { id: 'q2',  text: 'Do you owe an apology?' },
-      { id: 'q3',  text: "Am I hiding urges, resentments, sneaking behavior, or ways I'm fooling myself that should be brought out to someone at once?" },
-      { id: 'q4',  text: 'Were you kind and loving toward all?' },
-      { id: 'q5',  text: 'What could you have done better?' },
-      { id: 'q6',  text: 'Were you thinking of yourself most of the time?' },
-      { id: 'q7',  text: 'Were you thinking of what you could do for others, what you could pack into the stream of life?' },
-      { id: 'q8',  text: 'Did you pray and meditate today?' },
-      { id: 'q9',  text: "Did you ask God for knowledge of His will for you?" },
-      { id: 'q10', text: 'Did you ask for the power to carry it out?' },
-      { id: 'q11', text: "Did you turn your will and life over to His care today?" },
+    const TEXT_QUESTIONS = [
+      { id: 't1', text: 'Do you have any uncompleted 10th steps?' },
+      { id: 't2', text: 'Do you owe an apology?' },
+      { id: 't3', text: "Am I hiding urges, resentments, sneaking behavior, or ways I'm fooling myself that should be brought out to someone at once?" },
+      { id: 't4', text: 'Were you kind and loving toward all?' },
+      { id: 't5', text: 'Where could I have strengthened my program today (prayer, meditation, presence, 10th steps)?' },
+      { id: 't6', text: "Did I live from my own will and my own plan today, or from God's will and God's plan?" },
+      { id: 't7', text: 'Did I look for ways to contribute and be of service today, or was I mostly focused on what I could get for myself?' },
+    ];
+
+    const CHECK_QUESTIONS = [
+      { id: 'c1', text: 'Did I do my two-way prayer today?', short: 'Two-way prayer' },
+      { id: 'c2', text: "Did I write down today's life plan?", short: 'Life plan written' },
+      { id: 'c3', text: "Did I write down today's work plan?", short: 'Work plan written' },
+      { id: 'c4', text: 'Did I send my 11th step inventory to my sponsor?', short: 'Inventory sent to sponsor' },
     ];
 
     (function renderQuestions() {
-      const container = document.getElementById('questions');
-      QUESTIONS.forEach((q, i) => {
+      const textContainer = document.getElementById('textQuestions');
+      TEXT_QUESTIONS.forEach((q, i) => {
         const wrap = document.createElement('div');
         wrap.className = 'question';
         const label = document.createElement('label');
@@ -182,7 +210,22 @@
         ta.id = q.id;
         wrap.appendChild(label);
         wrap.appendChild(ta);
-        container.appendChild(wrap);
+        textContainer.appendChild(wrap);
+      });
+
+      const checkContainer = document.getElementById('checkQuestions');
+      CHECK_QUESTIONS.forEach((q) => {
+        const label = document.createElement('label');
+        label.className = 'checkbox-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.id = q.id;
+        cb.value = q.short;
+        const span = document.createElement('span');
+        span.textContent = q.text;
+        label.appendChild(cb);
+        label.appendChild(span);
+        checkContainer.appendChild(label);
       });
     })();
 
@@ -329,12 +372,20 @@
         const res = await fetch('/api/nightly-analyze', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ transcript: finalTranscript, questions: QUESTIONS }),
+          body: JSON.stringify({
+            transcript: finalTranscript,
+            textQuestions: TEXT_QUESTIONS,
+            checkboxQuestions: CHECK_QUESTIONS,
+          }),
         });
         if (!res.ok) throw new Error(await res.text());
-        const { answers } = await res.json();
+        const { answers, checked } = await res.json();
         const filled = applyAnswers(Array.isArray(answers) ? answers : []);
-        setStatus(`Done. ${filled} answer${filled === 1 ? '' : 's'} filled.`);
+        const boxed = applyChecked(Array.isArray(checked) ? checked : []);
+        const bits = [];
+        if (filled) bits.push(`${filled} answer${filled === 1 ? '' : 's'} filled`);
+        if (boxed) bits.push(`${boxed} practice${boxed === 1 ? '' : 's'} checked`);
+        setStatus('Done. ' + (bits.join(', ') || 'nothing to fill') + '.');
       } catch (err) {
         console.error(err);
         setStatus('Analysis error: ' + (err.message || err));
@@ -370,8 +421,17 @@
         const clean = a.text.trim();
         if (!clean) continue;
         const el = document.getElementById(a.id);
-        if (el) {
-          el.value = clean;
+        if (el) { el.value = clean; count++; }
+      }
+      return count;
+    }
+
+    function applyChecked(ids) {
+      let count = 0;
+      for (const id of ids) {
+        const cb = document.getElementById(String(id).trim());
+        if (cb && cb.type === 'checkbox' && !cb.checked) {
+          cb.checked = true;
           count++;
         }
       }
@@ -381,11 +441,19 @@
     // ---------- Share ----------
     function handleShare() {
       let output = '11th Step Nightly Inventory\n';
-      QUESTIONS.forEach((q, i) => {
+
+      TEXT_QUESTIONS.forEach((q, i) => {
         const val = document.getElementById(q.id).value.trim();
         if (val) {
           output += `\n${i + 1}. ${q.text}\n${val}\n`;
         }
+      });
+
+      output += '\nDaily Practices:\n';
+      CHECK_QUESTIONS.forEach((q) => {
+        const cb = document.getElementById(q.id);
+        const mark = cb && cb.checked ? '✓' : '☐';
+        output += `${mark} ${q.short}\n`;
       });
 
       if (navigator.share) {
