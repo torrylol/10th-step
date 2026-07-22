@@ -114,10 +114,87 @@
     .toast.show {
       opacity: 1;
     }
+
+    .record-panel {
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 1.5rem;
+    }
+
+    .record-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    #recordBtn {
+      flex: 1;
+      margin: 0;
+      padding: 12px;
+      background: #c0392b;
+    }
+
+    #recordBtn:hover { background: #a93324; }
+
+    #recordBtn.recording { background: #2c3e50; }
+    #recordBtn.recording:hover { background: #1e2b38; }
+
+    #recordBtn:disabled {
+      background: #999;
+      cursor: not-allowed;
+    }
+
+    .rec-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #c0392b;
+      display: none;
+      animation: pulse 1s ease-in-out infinite;
+    }
+
+    .rec-dot.on { display: inline-block; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    #status {
+      font-size: 0.85rem;
+      color: #666;
+      margin-top: 8px;
+      min-height: 1.1em;
+    }
+
+    #transcript {
+      margin-top: 10px;
+      padding: 10px;
+      background: #f5f5f5;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      max-height: 160px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      display: none;
+    }
+    #transcript.show { display: block; }
+    #transcript .interim { color: #999; }
   </style>
 </head>
 <body>
   <h1>Character Defects Reflection</h1>
+
+  <div class="record-panel">
+    <div class="record-row">
+      <button id="recordBtn" type="button" onclick="toggleRecording()">Record</button>
+      <span id="recDot" class="rec-dot"></span>
+    </div>
+    <div id="status"></div>
+    <div id="transcript"></div>
+  </div>
 
   <label for="disturbed">Disturbed</label>
   <textarea id="disturbed" placeholder="What's disturbing you?"></textarea>
@@ -195,6 +272,206 @@
   <div id="toast" class="toast"></div>
 
   <script>
+    // ---------- Record + live transcription + auto-check ----------
+    let mediaStream = null;
+    let audioCtx = null;
+    let sourceNode = null;
+    let processorNode = null;
+    let socket = null;
+    let isRecording = false;
+    let finalText = '';
+    let interimText = '';
+
+    const recordBtn = () => document.getElementById('recordBtn');
+    const recDot = () => document.getElementById('recDot');
+    const statusEl = () => document.getElementById('status');
+    const transcriptEl = () => document.getElementById('transcript');
+
+    function setStatus(msg) { statusEl().textContent = msg || ''; }
+
+    function renderTranscript() {
+      const el = transcriptEl();
+      el.classList.add('show');
+      el.innerHTML = escapeHtml(finalText) + '<span class="interim">' + escapeHtml(interimText) + '</span>';
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    async function toggleRecording() {
+      if (!isRecording) await startRecording();
+      else await stopRecording();
+    }
+
+    async function startRecording() {
+      try {
+        setStatus('Requesting microphone…');
+        finalText = '';
+        interimText = '';
+        renderTranscript();
+
+        const tokRes = await fetch('/api/soniox-token', { method: 'POST' });
+        if (!tokRes.ok) throw new Error('Token error: ' + (await tokRes.text()));
+        const { api_key } = await tokRes.json();
+        if (!api_key) throw new Error('No api_key in token response');
+
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        sourceNode = audioCtx.createMediaStreamSource(mediaStream);
+        processorNode = audioCtx.createScriptProcessor(4096, 1, 1);
+
+        socket = new WebSocket('wss://stt-rt.soniox.com/transcribe-websocket');
+        socket.binaryType = 'arraybuffer';
+
+        socket.onopen = () => {
+          socket.send(JSON.stringify({
+            api_key,
+            model: 'stt-rt-v4',
+            audio_format: 'pcm_s16le',
+            sample_rate: audioCtx.sampleRate,
+            num_channels: 1,
+            language_hints: ['en'],
+            enable_endpoint_detection: true,
+          }));
+          sourceNode.connect(processorNode);
+          processorNode.connect(audioCtx.destination);
+          isRecording = true;
+          recordBtn().textContent = 'Stop';
+          recordBtn().classList.add('recording');
+          recDot().classList.add('on');
+          setStatus('Listening…');
+        };
+
+        socket.onmessage = (evt) => {
+          let data;
+          try { data = JSON.parse(evt.data); } catch { return; }
+          if (data.error_code || data.error_message) {
+            setStatus('Soniox error: ' + (data.error_message || data.error_code));
+            return;
+          }
+          if (Array.isArray(data.tokens)) {
+            interimText = '';
+            for (const t of data.tokens) {
+              if (!t.text) continue;
+              if (t.is_final) finalText += t.text;
+              else interimText += t.text;
+            }
+            renderTranscript();
+          }
+          if (data.finished) {
+            try { socket.close(); } catch {}
+          }
+        };
+
+        socket.onerror = (e) => setStatus('WebSocket error');
+        socket.onclose = () => {};
+
+        processorNode.onaudioprocess = (e) => {
+          if (!socket || socket.readyState !== WebSocket.OPEN) return;
+          const float = e.inputBuffer.getChannelData(0);
+          const int16 = new Int16Array(float.length);
+          for (let i = 0; i < float.length; i++) {
+            let s = float[i];
+            if (s > 1) s = 1; else if (s < -1) s = -1;
+            int16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+          }
+          socket.send(int16.buffer);
+        };
+      } catch (err) {
+        console.error(err);
+        setStatus('Error: ' + (err.message || err));
+        await cleanupAudio();
+      }
+    }
+
+    async function stopRecording() {
+      isRecording = false;
+      recordBtn().disabled = true;
+      recordBtn().textContent = 'Stopping…';
+      recordBtn().classList.remove('recording');
+      recDot().classList.remove('on');
+      setStatus('Finalizing transcription…');
+
+      await cleanupAudio();
+
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        try { socket.send(''); } catch {}
+        await waitForSocketClose(socket, 4000);
+      }
+
+      const finalTranscript = (finalText + interimText).trim();
+      if (!finalTranscript) {
+        setStatus('No speech detected.');
+        resetButton();
+        return;
+      }
+
+      setStatus('Analyzing with Claude Haiku…');
+      try {
+        const categories = collectCategories();
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transcript: finalTranscript, categories }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const { matched } = await res.json();
+        const checkedCount = applyMatches(Array.isArray(matched) ? matched : []);
+        setStatus(`Done. ${checkedCount} item${checkedCount === 1 ? '' : 's'} checked.`);
+      } catch (err) {
+        console.error(err);
+        setStatus('Analysis error: ' + (err.message || err));
+      } finally {
+        resetButton();
+      }
+    }
+
+    function resetButton() {
+      recordBtn().disabled = false;
+      recordBtn().textContent = 'Record';
+    }
+
+    async function cleanupAudio() {
+      try { processorNode && processorNode.disconnect(); } catch {}
+      try { sourceNode && sourceNode.disconnect(); } catch {}
+      try { mediaStream && mediaStream.getTracks().forEach(t => t.stop()); } catch {}
+      try { audioCtx && audioCtx.state !== 'closed' && await audioCtx.close(); } catch {}
+      processorNode = sourceNode = mediaStream = audioCtx = null;
+    }
+
+    function waitForSocketClose(ws, timeoutMs) {
+      return new Promise(resolve => {
+        const t = setTimeout(() => { try { ws.close(); } catch {} resolve(); }, timeoutMs);
+        ws.addEventListener('close', () => { clearTimeout(t); resolve(); }, { once: true });
+      });
+    }
+
+    function collectCategories() {
+      return Array.from(document.querySelectorAll('.category')).map(cat => ({
+        name: cat.dataset.category,
+        items: Array.from(cat.querySelectorAll('input[type="checkbox"]')).map(cb => cb.value),
+      }));
+    }
+
+    function applyMatches(matched) {
+      const set = new Set(matched.map(s => s.trim()));
+      let count = 0;
+      document.querySelectorAll('.category input[type="checkbox"]').forEach(cb => {
+        if (set.has(cb.value.trim()) && !cb.checked) {
+          cb.checked = true;
+          count++;
+        }
+      });
+      return count;
+    }
+
+    // ---------- Original share logic ----------
     function handleShare() {
       const disturbed = document.getElementById('disturbed').value.trim();
       const prayer = document.getElementById('prayer').value.trim();
