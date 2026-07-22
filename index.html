@@ -421,10 +421,12 @@
           body: JSON.stringify({ transcript: finalTranscript, categories }),
         });
         if (!res.ok) throw new Error(await res.text());
-        const { matched, prayer } = await res.json();
+        const { matched, prayer, disturbed } = await res.json();
         const checkedCount = applyMatches(Array.isArray(matched) ? matched : []);
-        const prayerFilled = applyPrayer(prayer);
+        const disturbedFilled = applyField('disturbed', disturbed);
+        const prayerFilled = applyField('prayer', prayer);
         const bits = [`${checkedCount} item${checkedCount === 1 ? '' : 's'} checked`];
+        if (disturbedFilled) bits.push('disturbed filled');
         if (prayerFilled) bits.push('prayer filled');
         setStatus('Done. ' + bits.join(', ') + '.');
       } catch (err) {
@@ -462,11 +464,11 @@
       }));
     }
 
-    function applyPrayer(prayer) {
-      if (typeof prayer !== 'string') return false;
-      const clean = prayer.trim();
+    function applyField(id, value) {
+      if (typeof value !== 'string') return false;
+      const clean = value.trim();
       if (!clean) return false;
-      document.getElementById('prayer').value = clean;
+      document.getElementById(id).value = clean;
       return true;
     }
 

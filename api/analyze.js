@@ -19,14 +19,16 @@ export default async function handler(req, res) {
     .map((c) => `[${c.name}]\n${c.items.map((s) => `- ${s}`).join('\n')}`)
     .join('\n\n');
 
-  const userPrompt = `You will read a transcript of someone speaking a 10th-step reflection. Do TWO things:
+  const userPrompt = `You will read a transcript of someone speaking a 10th-step reflection. Do THREE things:
 
-1) From the fixed list of character-defect statements below (grouped by category), pick the ones the speaker most likely describes or implies. Use the EXACT statement text, verbatim. It is OK to return an empty list.
+1) Extract WHY the speaker is disturbed — a concise summary of the situation/person/event that is upsetting them, in the speaker's own words where possible, lightly cleaned (remove filler like "um", fix obvious ASR errors, drop the prayer part and the self-inventory about their own defects). Keep it to 1–4 sentences. If the speaker never describes what is disturbing them, return an empty string.
 
-2) If the speaker states a prayer (e.g. "my prayer is...", "I pray that...", or a clear closing prayer/intention), extract just that prayer text, cleaned up lightly (remove filler like "um", fix obvious ASR errors, keep the speaker's own words). If there is no prayer, return an empty string.
+2) From the fixed list of character-defect statements below (grouped by category), pick the ones the speaker most likely describes or implies about THEMSELVES. Use the EXACT statement text, verbatim. It is OK to return an empty list.
+
+3) If the speaker states a prayer (e.g. "my prayer is...", "I pray that...", or a clear closing prayer/intention), extract just that prayer text, cleaned up lightly. If there is no prayer, return an empty string.
 
 Output ONLY a single JSON object, no prose, no code fences:
-{"matched": ["statement A", "statement B"], "prayer": "..."}
+{"disturbed": "...", "matched": ["statement A", "statement B"], "prayer": "..."}
 
 Transcript:
 """
@@ -59,14 +61,16 @@ ${listing}`;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     let matched = [];
     let prayer = '';
+    let disturbed = '';
     if (jsonMatch) {
       try {
         const parsed = JSON.parse(jsonMatch[0]);
         if (Array.isArray(parsed.matched)) matched = parsed.matched;
         if (typeof parsed.prayer === 'string') prayer = parsed.prayer.trim();
+        if (typeof parsed.disturbed === 'string') disturbed = parsed.disturbed.trim();
       } catch {}
     }
-    return res.status(200).json({ matched, prayer, raw: text });
+    return res.status(200).json({ matched, prayer, disturbed, raw: text });
   } catch (e) {
     return res.status(500).json({ error: String(e) });
   }
