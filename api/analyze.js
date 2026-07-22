@@ -19,13 +19,15 @@ export default async function handler(req, res) {
     .map((c) => `[${c.name}]\n${c.items.map((s) => `- ${s}`).join('\n')}`)
     .join('\n\n');
 
-  const userPrompt = `You will read a transcript of someone speaking a 10th-step reflection. Do THREE things:
+  const userPrompt = `You will read a transcript of someone speaking a 10th-step reflection. The speaker structures their talk with spoken section headers such as "Disturbed:" (or "I am disturbed"), then later "Prayer:" (or "my prayer is").
 
-1) Extract WHY the speaker is disturbed — a concise summary of the situation/person/event that is upsetting them, in the speaker's own words where possible, lightly cleaned (remove filler like "um", fix obvious ASR errors, drop the prayer part and the self-inventory about their own defects). Keep it to 1–4 sentences. If the speaker never describes what is disturbing them, return an empty string.
+Do THREE things:
 
-2) From the fixed list of character-defect statements below (grouped by category), pick the ones the speaker most likely describes or implies about THEMSELVES. Use the EXACT statement text, verbatim. It is OK to return an empty list.
+1) "disturbed": Return the speaker's VERBATIM words that come after the "disturbed" header and BEFORE any next section (such as when they start listing their own character defects, or before the "prayer" section). Do NOT summarize, do NOT paraphrase, do NOT add anything they did not say, do NOT include any character-defect list content. Only allowed cleanup: remove filler words (um, uh, like), fix obvious ASR/spelling mistakes, and add basic punctuation and capitalization. If the speaker never announces a "disturbed" section, return an empty string.
 
-3) If the speaker states a prayer (e.g. "my prayer is...", "I pray that...", or a clear closing prayer/intention), extract just that prayer text, cleaned up lightly. If there is no prayer, return an empty string.
+2) "matched": From the fixed list of character-defect statements below (grouped by category), pick the ones the speaker most likely describes about THEMSELVES. Use the EXACT statement text, verbatim. It is OK to return an empty list.
+
+3) "prayer": Return the speaker's VERBATIM words in the prayer section (announced by "prayer", "my prayer is", "I pray that", or clearly a closing prayer). Same cleanup rules as (1): remove fillers, fix ASR errors, add punctuation — but do NOT rephrase or invent. Empty string if no prayer.
 
 Output ONLY a single JSON object, no prose, no code fences:
 {"disturbed": "...", "matched": ["statement A", "statement B"], "prayer": "..."}
