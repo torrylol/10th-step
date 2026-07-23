@@ -17,9 +17,19 @@
       line-height: 1.5;
     }
 
-    nav { margin-bottom: 0.5rem; }
-    nav a { color: #666; text-decoration: none; font-size: 0.9rem; }
-    nav a:hover { color: #333; }
+    .page-nav { margin-bottom: 1rem; }
+    .page-nav a {
+      display: inline-block;
+      padding: 8px 14px;
+      background: #fff;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      color: #333;
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .page-nav a:hover { background: #f0f0f0; }
 
     h1 {
       font-size: 1.5rem;
@@ -160,7 +170,7 @@
   </style>
 </head>
 <body>
-  <nav><a href="/">← 10th Step</a></nav>
+  <nav class="page-nav"><a href="/">← 10th Step</a></nav>
   <h1>11th Step Nightly Inventory</h1>
 
   <div class="record-panel">
